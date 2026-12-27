@@ -57,6 +57,7 @@ src/
   hooks/             # useDocumentTheme (live <html> theme), useGithubProfile, useRepoInsights, useTheme, useDocumentTitle, useExportableAvatarSrc
   lib/               # framework-free, unit-tested logic
     github.ts        #   API client, pagination, typed errors, username parsing
+    validatorCache.ts #  GitHub responses by URL with their ETag, for conditional requests
     analytics.ts     #   totals, score, tiers, persona, languages, timeline, audit
     compare.ts       #   comparison metrics + winners
     insights.ts      #   achievements, language overlap, radar axes
@@ -143,6 +144,8 @@ sequenceDiagram
 ```
 
 Errors are `GitHubApiError` with a `kind` (`not_found`, `rate_limited`, `unauthorized`, `network`, `invalid`, `unknown`). `not_found`, `rate_limited`, `unauthorized` and `invalid` are never retried; `ErrorState` renders a specific message (with reset time for rate limits).
+
+When a signed-in user asks for the same URL again, `request()` sends the ETag of the last response (`lib/validatorCache.ts`, in memory and sessionStorage). If GitHub answers 304, the remembered response is used and the request doesn't count against the rate limit.
 
 ### Repo Buddy
 ```mermaid
