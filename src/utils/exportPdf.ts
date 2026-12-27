@@ -10,6 +10,11 @@ export function safeFilenameSegment(name: string | null | undefined): string {
 }
 
 const PDF_MAX_CANVAS_EDGE = 8192;
+/**
+ * A canvas taller than 65,535 px comes out blank. The limit here is a bit lower, because
+ * the copy html2canvas draws can be slightly taller than the page.
+ */
+const CAPTURE_MAX_CANVAS_EDGE = 65_000;
 
 /** 1×1 transparent PNG — avoids html-to-image rejecting failed image fetches */
 const IMAGE_PLACEHOLDER =
@@ -169,7 +174,8 @@ export async function captureElementToCanvas(
     await new Promise((r) => setTimeout(r, 150));
 
     const { variant = "default" } = options;
-    const pixelRatio = 2; // High quality fixed ratio for 1200px
+    // High quality fixed ratio for 1200px, less only for pages too tall for one canvas
+    const pixelRatio = Math.min(2, CAPTURE_MAX_CANVAS_EDGE / element.scrollHeight);
 
     try {
       const html2canvasModule = await import("html2canvas");
