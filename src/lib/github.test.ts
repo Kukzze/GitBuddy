@@ -2,6 +2,7 @@ import {
   CONTRIBUTION_META_REPOS,
   describeError,
   fetchCollaboration,
+  fetchCommitActivity,
   fetchContributions,
   fetchEvents,
   fetchProfile,
@@ -575,5 +576,55 @@ describe("fetchCollaboration", () => {
     await expect(fetchCollaboration("not valid", { fetchImpl })).rejects.toMatchObject({ kind: "invalid" });
     expect(queries).toHaveLength(0);
     await expect(fetchCollaboration("octocat", { fetchImpl })).rejects.toMatchObject({ kind: "not_found" });
+  });
+});
+
+describe("fetchCommitActivity", () => {
+  it("loads default branch statistics through the shared client", async () => {
+    const weeks = [{ week: 1703980800, days: [0, 2, 3, 0, 0, 0, 1] }];
+    const fetchImpl = vi.fn(async () => jsonResponse(weeks));
+    expect(await fetchCommitActivity("acme/proj", { fetchImpl })).toEqual(weeks);
+    expect(fetchImpl).toHaveBeenCalledWith("https://api.github.com/repos/acme/proj/stats/commit_activity", expect.anything());
+  });
+
+  it("distinguishes preparing statistics from an empty response", async () => {
+    const request = (status: number) => fetchCommitActivity("acme/proj", {
+      fetchImpl: async () => new Response(null, { status }),
+    });
+    await expect(request(202)).rejects.toMatchObject({ status: 202 });
+    await expect(request(204)).resolves.toEqual([]);
+  });
+});
+
+describe("request scheduling through the client", () => {
+  const rate = (remaining: number) => ({
+    "x-ratelimit-limit": "60",
+    "x-ratelimit-remaining": String(remaining),
+    "x-ratelimit-reset": "100",
+  });
+
+  it("shares one network call between identical requests without sharing the result", async () => {
+    const fetchImpl = vi.fn(async () => jsonResponse([{ week: 1, days: [1] }]));
+    const [first, second] = await Promise.all([
+      fetchCommitActivity("acme/proj", { fetchImpl }),
+      fetchCommitActivity("acme/proj", { fetchImpl }),
+    ]);
+
+    expect(fetchImpl).toHaveBeenCalledTimes(1);
+    expect(second).toEqual(first);
+    expect(second).not.toBe(first);
+  });
+
+  it("reports the rate limit of both the limited and the retried response", async () => {
+    const fetchImpl = vi
+      .fn<typeof fetch>()
+      .mockResolvedValueOnce(jsonResponse({ message: "secondary rate limit" }, { status: 403, headers: { ...rate(41), "retry-after": "0" } }))
+      .mockResolvedValueOnce(jsonResponse([], { headers: rate(40) }));
+    const onRateLimit = vi.fn();
+
+    await expect(fetchCommitActivity("acme/proj", { fetchImpl, onRateLimit })).resolves.toEqual([]);
+
+    expect(fetchImpl).toHaveBeenCalledTimes(2);
+    expect(onRateLimit.mock.calls.map(([info]) => info.remaining)).toEqual([41, 40]);
   });
 });
