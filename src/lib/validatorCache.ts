@@ -76,7 +76,12 @@ export function readCached(url: string, token: string | null | undefined): Cache
 }
 
 /** Remembers a 200 that has a validator. Search and /rate_limit send none, so they are never kept. */
-export function writeCached(url: string, token: string | null | undefined, res: Response, data: unknown) {
+export function writeCached(
+  url: string,
+  token: string | null | undefined,
+  res: Pick<Response, "status" | "headers">,
+  data: unknown,
+) {
   // A response that lands after sign-out or a change of account must not get in.
   if (!token || token !== ownerToken || res.status !== 200) return;
   const etag = res.headers.get("etag");

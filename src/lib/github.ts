@@ -26,6 +26,7 @@ import type {
   WorkSet,
 } from "./types";
 import { BEGINNER_LABEL_RE, HELP_LABEL_RE } from "./repoBuddy";
+import { scheduledGet, type SharedResponse } from "./githubScheduler";
 import { clearValidatorCache, readCached, writeCached } from "./validatorCache";
 
 export const GITHUB_API = "https://api.github.com";
@@ -114,21 +115,28 @@ async function request<Raw, T = Raw>(path: string, opts: InternalOptions = {}, s
   const cached = readCached(url, opts.token);
   if (cached) headers[cached.header] = cached.value;
 
-  let res: Response;
+  let res: SharedResponse;
   try {
-    res = await doFetch(url, {
+    res = await scheduledGet(url, {
       headers,
+      token: opts.token,
       signal: opts.signal,
+      fetchImpl: doFetch,
     });
   } catch (err) {
     if ((err as Error)?.name === "AbortError") throw err;
     throw new GitHubApiError("network", "Could not reach GitHub. Check your connection and try again.");
   }
 
-  const rateLimit = parseRateLimit(res.headers);
   // The search API has its own, much smaller bucket; only the core bucket drives the header pill.
-  const resource = res.headers.get("x-ratelimit-resource");
-  if (rateLimit && (!resource || resource === "core")) opts.onRateLimit?.(rateLimit);
+  const report = (responseHeaders: Headers) => {
+    const info = parseRateLimit(responseHeaders);
+    const resource = responseHeaders.get("x-ratelimit-resource");
+    if (info && (!resource || resource === "core")) opts.onRateLimit?.(info);
+    return info;
+  };
+  if (res.retriedHeaders) report(res.retriedHeaders);
+  const rateLimit = report(res.headers);
 
   if (res.status === 304 && cached) {
     try {
@@ -144,7 +152,7 @@ async function request<Raw, T = Raw>(path: string, opts: InternalOptions = {}, s
   }
   if (res.status === 204) return null as T;
   if (res.ok) {
-    const raw = await res.json();
+    const raw = JSON.parse(res.text);
     const data: T = slim ? slim(raw) : raw;
     writeCached(url, opts.token, res, data);
     return data;
@@ -163,7 +171,7 @@ async function request<Raw, T = Raw>(path: string, opts: InternalOptions = {}, s
   }
   let body: { message?: string } | null = null;
   try {
-    body = (await res.json()) as { message?: string };
+    body = JSON.parse(res.text) as { message?: string };
   } catch {
     /* ignore non-JSON bodies */
   }

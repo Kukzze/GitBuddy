@@ -88,6 +88,9 @@
   font: inherit;
   font-size: 1rem;
 }
+.lb-form__field input:focus-visible {
+  outline: 0;
+}
 .lb-notice {
   color: var(--text-muted);
   font-size: 0.85rem;
@@ -1059,6 +1062,11 @@
 .bp-spin {
   transform-box: fill-box;
   transform-origin: center;
+}
+.bp--paused .bp-spin,
+.bp--paused .bp-halo,
+.bp--paused .bp-twinkle {
+  animation-play-state: paused !important;
 }
 @media (hover: hover) and (prefers-reduced-motion: no-preference) {
   .bp--t4:hover .bp-spin {
